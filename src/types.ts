@@ -127,7 +127,7 @@ export interface PoiRecommendation {
   imbalanceHours?: number
   avgTimeHours?: number
   score?: number
-  source?: 'opentripmap' | 'mapbox'
+  source?: 'mapbox'
 }
 
 export interface WeatherInfo {

@@ -1,51 +1,51 @@
 # Trip2Gether (Meeting Point Finder)
 
-Веб‑приложение для поиска лучших мест встречи между городами: учитываются время в пути, достижимость и баланс между участниками. Подходит и для одиночных поездок (режим «Solo»).
+Web-App zum Finden von Treffpunkt-Städten zwischen mehreren Orten: Berücksichtigt werden Erreichbarkeit, Reisezeit und Ausgewogenheit zwischen Teilnehmern. Es gibt auch einen Modus für Einzelreisende (Solo).
 
 ---
 
-## Быстрый старт
+## Schnellstart
 
-### Вариант 1: только фронт (карта + рекомендации без API)
+### Nur Frontend (Karte + Empfehlungen, ohne API)
 
-Подойдёт для разработки UI и логики рекомендаций. Rome2Rio, AI и билеты работать не будут.
+Zum Entwickeln an UI und Empfehlungslogik. Rome2Rio, KI und Buchungslinks funktionieren dabei nicht.
 
 ```bash
 npm install
 cp .env.example .env
-# Отредактируйте .env: минимум нужен VITE_MAPBOX_TOKEN (бесплатный ключ: https://account.mapbox.com/)
+# In .env mindestens: VITE_MAPBOX_TOKEN (kostenlos: https://account.mapbox.com/)
 npm run dev
 ```
 
-Откройте **http://localhost:5173**.
+Öffnen: **http://localhost:5173**
 
 ---
 
-### Вариант 2: фронт + сервер (полный функционал)
+### Frontend + Server (volle Funktion)
 
-Нужны обзор маршрутов (Rome2Rio), AI‑ранжирование и ссылки на билеты.
+Für Rome2Rio-Routen, KI-Ranking und Buchungslinks.
 
-**Терминал 1 — фронт:**
+**Terminal 1 — Frontend:**
 ```bash
 npm install
 cp .env.example .env
-# Заполните .env (см. раздел «Переменные окружения»)
+# .env ausfüllen (siehe „Umgebungsvariablen“)
 npm run dev
 ```
 
-**Терминал 2 — сервер:**
+**Terminal 2 — Server:**
 ```bash
 cd server
 npm install
-# Тот же .env в корне проекта — сервер читает его из корня
+# Derselbe .env im Projektroot — der Server liest ihn von dort
 npm run dev
 ```
 
-Фронт: **http://localhost:5173** (запросы к `/api` проксируются на порт 5174).
+Frontend: **http://localhost:5173** (Anfragen an `/api` gehen an Port 5174).
 
 ---
 
-### Вариант 3: Docker
+### Docker
 
 ```bash
 docker compose up --build
@@ -56,195 +56,200 @@ docker compose up --build
 
 ---
 
-## Структура проекта
+## Was wir konkret nutzen
+
+| Bereich | Dienst / Quelle | Zweck |
+|--------|------------------|-------|
+| Karte & Städte-Suche | **Mapbox** (Geocoding + Karte) | Koordinaten, Autocomplete, POI um den Treffpunkt |
+| Städte-Basis | **cities.json** (lokal) | Schnelle Vorschläge ohne API; Mapbox als Fallback |
+| Treffpunkt-Empfehlungen | **recommendationsV3** (eigene Logik) | Erreichbare Städte pro Teilnehmer → Schnittmenge → Sortierung nach Zeit/Imbalance |
+| Reisezeiten / Routen-Übersicht | **Rome2Rio** | Dauer/Preis/Umstiege per **Web-Scraping** (ScrapingBee); bei Timeout/Fehler: Schätzung → Status „fallback“ |
+| KI-Ranking | **Google Gemini** | Sortiert die Kandidaten-Städte nach festen Regeln (siehe unten) |
+| Wetter | **Open-Meteo** | Temperatur, gefühlt, Wind, Beschreibung am Zielort (ohne Key) |
+| Stadt-Beschreibung | **Wikipedia** (Summary-API) | Kurztext auf der Detailseite |
+| Fotos der Städte | **Wikipedia** (Thumbnail), Fallback **Unsplash** | Bild in den Empfehlungs-Karten; Qualität kann variieren (siehe „Fotos“) |
+| Buchungslinks | Eigene Links + **ENV** | Trainline, FlixBus, Google Flights/Maps mit UTM und optionalen Affiliate-Parametern |
+
+---
+
+## Ablauf der Programm-Logik
+
+1. **Eingabe**  
+   Nutzer wählt Städte der Teilnehmer (und optional Präferenzen). Vorschläge: zuerst `cities.json`, sonst Mapbox Geocoding.
+
+2. **Kandidaten-Städte**
+   - **Solo:** Aus `cities.json` werden Städte ermittelt, die von der Herkunft in `maxTravelHours` erreichbar sind (Haversine + Durchschnittsgeschwindigkeit). Sortierung nach Score (Zeit, Popularität, Hub).
+   - **Together:** Pro Teilnehmer dieselbe „erreichbare Städte“-Liste; **Schnittmenge** dieser Listen = gemeinsame Kandidaten. Für jede Kandidaten-Stadt: Reisezeiten pro Teilnehmer (Rome2Rio oder Schätzung), dann Durchschnitt und Imbalance (max − min Zeit). Sortierung: zuerst nach Durchschnittszeit, dann nach Imbalance.
+
+3. **KI-Ranking (Gemini)**  
+   Die Kandidaten-Liste wird an den Server geschickt. Gemini sortiert sie strikt nach den unten stehenden Regeln und gibt eine JSON-Liste von Stadtnamen zurück. Das Frontend ordnet die Karten nach dieser Reihenfolge. Ohne gültigen Gemini-Key bleibt die heuristische Reihenfolge.
+
+4. **Karte**  
+   Teilnehmer-Orte, Treffpunkt-Kandidaten, Routen; auf der Detailseite: Route des gewählten Teilnehmers und ggf. Umstiegsorte aus Rome2Rio.
+
+5. **Detailseite Stadt**  
+   Wikipedia-Summary, POI von Mapbox (`searchPoiRecommendations`), Wetter (Open-Meteo), Rome2Rio-Übersicht, Buchungslinks (mit UTM/Affiliate aus ENV).
+
+---
+
+## KI-Ranking (Gemini) — Prompt und Verhalten
+
+Wir nutzen **nur Google Gemini** für das Ranking. Der Server sendet folgenden Prompt (inhaltlich; Platzhalter werden durch echte Daten ersetzt):
+
+```text
+You are ranking meeting cities for travelers. Use ONLY the candidates provided.
+Mode: together | solo.
+
+Preferences (optional):
+[preferences oder "none"]
+
+Participants:
+- #1: [Stadtname] (limit [maxTravelHours]h)
+- #2: ...
+
+Candidates:
+- [Stadt] | avgTime=[Wert] | imbalance=[Wert] | midpoint=[km] | score=[Wert]
+...
+
+Ranking rules (strict):
+1) Prioritize cities closest to the midpoint (highest priority).
+2) Then prioritize lower average travel time.
+3) Then prioritize lower imbalance.
+4) Then use score as a tie-breaker.
+5) If preferences exist, boost cities that match them, but NEVER violate rules 1–3.
+6) Do NOT include cities clearly much farther from the midpoint than others.
+
+Output: ONLY a JSON array of city names (strings), ordered best to worst.
+No extra text. Max [requestedLimit] cities.
+```
+
+- **Eingabe:** `mode`, `participants` (Stadt + maxTravelHours), `candidates` (title, avgTimeHours, imbalanceHours, midpointDistanceKm, score), optional `preferences`, `limit`.
+- **Ausgabe:** JSON-Array von Stadtnamen in der gewünschten Reihenfolge. Das Backend parst dieses Array und das Frontend zeigt die Empfehlungen in dieser Reihenfolge.
+- **Konfiguration:** Im Server nur Gemini (siehe Umgebungsvariablen). Andere Provider (Ollama, OpenAI) sind im Code vorhanden, werden hier aber nicht beschrieben; bei Bedarf können sie als Alternative ergänzt werden.
+
+---
+
+## Umgebungsvariablen (nur was wir nutzen)
+
+Alle in einer **`.env`** im **Projektroot** (Frontend und Server lesen sie von dort).
+
+### Pflicht für Karte und Suche
+
+| Variable | Beschreibung |
+|----------|--------------|
+| `VITE_MAPBOX_TOKEN` | Mapbox Access Token (Karte + Geocoding). Kostenlos: https://account.mapbox.com/ |
+
+### Server: Rome2Rio (nur Web-Scraping, ScrapingBee)
+
+| Variable | Beschreibung |
+|----------|--------------|
+| `ROME2RIO_SCRAPE_ENGINE` | `scrapingbee` |
+| `SCRAPINGBEE_API_KEY` | ScrapingBee API-Key (erforderlich für Rome2Rio) |
+| `SCRAPINGBEE_BASE_URL` | `https://app.scrapingbee.com/api/v1/` |
+| `ROME2RIO_SCRAPE_TIMEOUT_MS` | Timeout pro Anfrage, Standard `28000`; bei Timeouts ggf. auf 35000 erhöhen |
+| `ROME2RIO_CACHE_TTL_MS` | optional, Cache für gleiche Strecke (Standard 10 Min) |
+
+### Server: Gemini (KI-Ranking)
+
+| Variable | Beschreibung |
+|----------|--------------|
+| `AI_PROVIDER` | `gemini` |
+| `GEMINI_API_KEY` | API-Key aus Google AI Studio / Cloud |
+| `GEMINI_MODEL` | z. B. `gemini-flash-latest` |
+| `GEMINI_BASE_URL` | optional, Standard: `https://generativelanguage.googleapis.com/v1beta` |
+
+### Optional: Affiliate / UTM für Buchungslinks
+
+`VITE_AFFILIATE_SOURCE`, `VITE_AFFILIATE_MEDIUM`, `VITE_AFFILIATE_CAMPAIGN` sowie z. B. `VITE_TRAINLINE_AFFILIATE_PARAM`/`_ID`, `VITE_FLIXBUS_*`, `VITE_GOOGLE_FLIGHTS_*`, `VITE_GOOGLE_MAPS_*` — werden in die Links zu Zug/Bus/Flug eingebaut.
+
+---
+
+## Fotos der Städte
+
+Aktuell:
+
+1. **Wikipedia:** Pro Stadt wird die Summary-API (verschiedene Sprachen) aufgerufen; genutzt wird `thumbnail.source` oder `originalimage.source`.
+2. **Fallback:** Wenn kein Bild gefunden wird: Unsplash (`source.unsplash.com/featured/400x300/?[Stadtname]`).
+
+Dadurch können Bilder manchmal unpassend oder veraltet sein. Mögliche Verbesserungen (nicht im Code umgesetzt):
+
+- Andere Quellen einbinden (z. B. Pexels, Pixabay, Flickr API), mit Lizenzprüfung.
+- Statt Stadtname einen Ortstyp nutzen (z. B. „city skyline [Stadt]“).
+- Placeholder oder feste Bilder pro Stadt, wenn eine kleine Redaktion gewünscht ist.
+
+Die Logik für Bilder steht in `src/components/RecommendationsPanel.tsx` (Wikipedia-URLs, Fallback, `imageMap`).
+
+---
+
+## Projektstruktur
 
 ```
 meeting-point-finder/
 ├── src/
-│   ├── App.tsx              # Главный экран, шаги wizard, состояние
-│   ├── main.tsx, index.css
-│   ├── types.ts             # Общие типы (City, Participant, PoiRecommendation и др.)
-│   ├── components/          # UI: форма ввода, карта, панель рекомендаций
-│   ├── services/            # Логика: геокодинг, рекомендации, транспорт, погода, AI
-│   └── data/
-│       └── cities.json      # Локальная база городов для быстрых подсказок
-├── server/                  # Backend: /api/ai/rank, /api/rome2rio/search
-├── .env.example             # Шаблон переменных окружения
-├── package.json             # Фронт (Vite + React)
-└── server/package.json      # Сервер (Node)
+│   ├── App.tsx              # Hauptbildschirm, Wizard-Schritte, State
+│   ├── types.ts             # Gemeinsame Typen (City, Participant, PoiRecommendation …)
+│   ├── components/          # CityInputForm, MapComponent, RecommendationsPanel
+│   ├── services/            # geocoding, recommendationsV3, transport, weather, aiRanking, rome2rio …
+│   └── data/cities.json     # Lokale Städte für schnelle Vorschläge
+├── server/                  # Backend: /api/ai/rank (Gemini), /api/rome2rio/search
+├── .env.example
+└── package.json
 ```
 
-Комментарии в коде: **немецкий** для описания модулей и функций; **русский** в критичных местах (где важен порядок или причина решения).
+Kommentare im Code: **Deutsch** für Module und Funktionen; **Russisch** an kritischen Stellen (z. B. warum zuerst Cache, warum Schnittmenge).
 
 ---
 
-## Переменные окружения
+## Wo was steht
 
-Создайте файл **`.env`** в **корне** проекта (и фронт, и сервер его используют).
-
-### Минимум для работы фронта
-
-| Переменная | Описание |
-|------------|----------|
-| `VITE_MAPBOX_TOKEN` | Токен Mapbox (карта и автодополнение городов). Получить: https://account.mapbox.com/ |
-
-Без него карта и подсказки городов не заработают (остальное будет из `cities.json`).
-
-### Для полного функционала (сервер)
-
-**Rome2Rio (маршруты):**
-| Переменная | Описание |
-|------------|----------|
-| `ROME2RIO_SCRAPE_ENGINE` | `scrapingbee` (рекомендуется) или `fetch` |
-| `SCRAPINGBEE_API_KEY` | Ключ ScrapingBee (если используется scrapingbee) |
-| `SCRAPINGBEE_BASE_URL` | `https://app.scrapingbee.com/api/v1/` |
-| `ROME2RIO_SCRAPE_TIMEOUT_MS` | Таймаут, например `20000` |
-
-**AI‑ранжирование (опционально):**
-| Переменная | Описание |
-|------------|----------|
-| `AI_PROVIDER` | `ollama` \| `openai` \| `gemini` |
-| `OLLAMA_HOST` | Например `http://localhost:11434` (для Ollama) |
-| `OLLAMA_MODEL` | Например `llama3.1:8b` |
-| Или для OpenRouter/OpenAI: `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` |
-| Или для Gemini: `GEMINI_API_KEY`, `GEMINI_MODEL` |
-
-**Партнёрские ссылки (опционально):**  
-`VITE_AFFILIATE_SOURCE`, `VITE_AFFILIATE_MEDIUM`, `VITE_AFFILIATE_CAMPAIGN`, а также `VITE_TRAINLINE_*`, `VITE_FLIXBUS_*`, `VITE_GOOGLE_FLIGHTS_*`, `VITE_GOOGLE_MAPS_*` — для UTM и affiliate‑параметров в ссылках на билеты.
-
-Полный список переменных и примеры — в разделе **«Переменные окружения (полный список)»** ниже.
+| Thema | Datei(en) |
+|-------|-----------|
+| Städte-Eingabe, Autocomplete | `src/components/CityInputForm.tsx`, `src/services/geocoding.ts` |
+| Treffpunkt-Kandidaten, Rome2Rio-Zeiten, Schnittmenge | `src/services/recommendationsV3.ts`, `src/services/rome2rio.ts` |
+| KI-Ranking (Aufruf + Antwort) | `src/services/aiRanking.ts`, `server/index.js` (Route `/api/ai/rank`) |
+| Karte, Marker, Routen | `src/components/MapComponent.tsx` |
+| Empfehlungs-Karten, Stadt-Fotos | `src/components/RecommendationsPanel.tsx` |
+| Detailseite (Beschreibung, POI, Wetter, Tickets) | `src/App.tsx` (Zweig `resultsView === 'details'`) |
+| Buchungslinks, Affiliate-Parameter | `src/services/transport.ts` |
+| Wetter | `src/services/weather.ts` |
+| Typen | `src/types.ts` |
 
 ---
 
-## Где что искать
+## Häufige Fragen
 
-| Задача | Файл(ы) |
-|--------|---------|
-| Ввод городов, подсказки, режим Solo/Together | `src/components/CityInputForm.tsx`, `src/services/geocoding.ts` |
-| Расчёт городов встречи, пересечение списков, Rome2Rio | `src/services/recommendationsV3.ts`, `src/services/rome2rio.ts` |
-| AI‑ранжирование списка городов | `src/services/aiRanking.ts`, `server/index.js` (маршрут `/api/ai/rank`) |
-| Карта, маркеры, маршруты, пересадки | `src/components/MapComponent.tsx` |
-| Карточки рекомендаций, превью города | `src/components/RecommendationsPanel.tsx` |
-| Детальная страница города (билеты, POI, погода) | `src/App.tsx` (ветка `resultsView === 'details'`) |
-| Билеты, ссылки на Trainline/FlixBus/Google, affiliate | `src/services/transport.ts` |
-| Погода в точке | `src/services/weather.ts` (Open-Meteo) |
-| Типы (Participant, City, PoiRecommendation и т.д.) | `src/types.ts` |
+**Karte bleibt leer.**  
+`VITE_MAPBOX_TOKEN` in `.env` setzen. WebGL im Browser aktiv. Status der Karte wird auf der Karte angezeigt.
 
----
+**„Rome2Rio: fallback“ / keine echten Routen.**  
+Rome2Rio läuft bei uns **nur per Web-Scraping** (ScrapingBee). `SCRAPINGBEE_API_KEY` und `ROME2RIO_SCRAPE_ENGINE=scrapingbee` müssen gesetzt sein. Die App macht Anfragen parallel und mit Cache; bei Timeout oder fehlgeschlagenem Scraping wird geschätzt (fallback). Bei vielen Fallbacks: `ROME2RIO_SCRAPE_TIMEOUT_MS` auf 30000–35000 erhöhen.
 
-## Частые вопросы
+**KI sortiert nicht / „AI: off“.**  
+`AI_PROVIDER=gemini`, `GEMINI_API_KEY` und `GEMINI_MODEL` in `.env`. Server neu starten. Ohne gültigen Key bleibt die heuristische Sortierung.
 
-**Карта пустая или не грузится.**  
-Проверьте `VITE_MAPBOX_TOKEN` в `.env`. Убедитесь, что в браузере включён WebGL. Статус карты показывается в оверлее на самой карте.
-
-**Нет обзора маршрутов / «Route details not available».**  
-Запущен ли сервер из `server/`? В `.env` заданы ли `ROME2RIO_SCRAPE_ENGINE` и при использовании ScrapingBee — `SCRAPINGBEE_API_KEY`. Скрапинг Rome2Rio зависит от разметки сайта и иногда может возвращать неполные данные.
-
-**AI не ранжирует / «AI: off».**  
-Если используете Ollama: установите Ollama, выполните `ollama pull llama3.1:8b`, запустите Ollama и сервер. В `.env` укажите `AI_PROVIDER=ollama`, `OLLAMA_HOST`, `OLLAMA_MODEL`. Без настроенного AI приложение просто показывает порядок по эвристике (время и дисбаланс).
-
-**Хочу проверить без ключей.**  
-Минимум: скопируйте `.env.example` в `.env` и укажите только `VITE_MAPBOX_TOKEN` (бесплатный аккаунт Mapbox). Карта и рекомендации по локальному списку городов будут работать. Остальное (Rome2Rio, AI, билеты) — по желанию.
-
-**Порт 5173 занят.**  
-В `package.json` скрипт `dev` запускает Vite без явного порта; при конфликте Vite предложит другой. Для сервера порт задаётся через `PORT` в `.env` (по умолчанию 5174).
+**Ohne Keys testen.**  
+Nur `VITE_MAPBOX_TOKEN` setzen; Karte und Empfehlungen über `cities.json` funktionieren. Rome2Rio und KI optional.
 
 ---
 
-## Как работает продукт (кратко)
+## Build & Deploy
 
-1. **Ввод** — пользователь указывает города участников (и опционально предпочтения). Подсказки: локальный `cities.json` + Mapbox.
-2. **Рекомендации** — для каждого участника считаются достижимые за N часов города; берётся **пересечение** списков; для общих городов считаются среднее время и дисбаланс; сортировка по ним.
-3. **AI** (если настроен) — переупорядочивает уже отобранный список, не меняя набор городов.
-4. **Карта** — участники, кандидаты встречи, маршруты; на детальной странице — маршрут выбранного участника и пересадки из Rome2Rio.
-5. **Детали города** — сводка (Wikipedia), POI (Mapbox), погода (Open-Meteo), билеты и обзор маршрутов (Rome2Rio + ссылки с UTM/affiliate).
+- Frontend bauen: `npm run build` (Ausgabe in `dist/`).
+- Vorschau: `npm run preview`.
+- Mit Docker: `docker compose up --build` (Frontend auf 8080, API auf 5174).
 
 ---
 
-## Переменные окружения (полный список)
+## Kurz: Was funktioniert
 
-Создайте `.env` в **корне** проекта.
+- Wizard: Eingabe → Ergebnisse → Detailseite.
+- Empfehlungen nach Heuristik (Zeit + Imbalance) + optional Gemini-Ranking.
+- Rome2Rio-Übersicht (ScrapingBee).
+- Karte mit Markern, Routen, Umstiegen.
+- POI (Mapbox), Stadt-Beschreibung (Wikipedia), Wetter (Open-Meteo).
+- Buchungslinks mit UTM/Affiliate.
 
-**Фронт (обязательно для карты и подсказок):**
-```env
-VITE_MAPBOX_TOKEN=ваш_токен_mapbox
-```
+## Einschränkungen
 
-**Фронт (опционально — партнёрские ссылки):**
-```env
-VITE_AFFILIATE_SOURCE=trip2gether
-VITE_AFFILIATE_MEDIUM=referral
-VITE_AFFILIATE_CAMPAIGN=meeting_point
-VITE_TRAINLINE_AFFILIATE_PARAM=...
-VITE_TRAINLINE_AFFILIATE_ID=...
-VITE_FLIXBUS_AFFILIATE_PARAM=...
-VITE_FLIXBUS_AFFILIATE_ID=...
-VITE_GOOGLE_FLIGHTS_AFFILIATE_PARAM=...
-VITE_GOOGLE_FLIGHTS_AFFILIATE_ID=...
-VITE_GOOGLE_MAPS_AFFILIATE_PARAM=...
-VITE_GOOGLE_MAPS_AFFILIATE_ID=...
-```
-
-**Сервер — Rome2Rio:**
-```env
-ROME2RIO_API_KEY=...   # необязательно; без него используется скрапинг
-ROME2RIO_API_BASE=https://free.rome2rio.com/api/1.4/json/Search
-ROME2RIO_SCRAPE_ENGINE=scrapingbee   # или fetch
-ROME2RIO_SCRAPE_TIMEOUT_MS=20000
-SCRAPINGBEE_API_KEY=...
-SCRAPINGBEE_BASE_URL=https://app.scrapingbee.com/api/v1/
-SCRAPINGBEE_RENDER_JS=true
-SCRAPINGBEE_WAIT=2000
-SCRAPINGBEE_WAIT_BROWSER=domcontentloaded
-```
-
-**Сервер — AI:**
-```env
-AI_PROVIDER=ollama        # ollama | openai | gemini
-OLLAMA_HOST=http://localhost:11434
-OLLAMA_MODEL=llama3.1:8b
-
-# Вариант OpenRouter/OpenAI:
-# AI_BASE_URL=https://openrouter.ai/api/v1
-# AI_API_KEY=...
-# AI_MODEL=xiaomi/mimo-v2-flash
-
-# Вариант Gemini:
-# GEMINI_API_KEY=...
-# GEMINI_MODEL=gemini-flash-latest
-# GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta
-```
-
-**Сервер — прочее:**
-```env
-PORT=5174
-AMADEUS_API_KEY=...
-AMADEUS_API_SECRET=...
-AMADEUS_API_HOST=https://test.api.amadeus.com
-```
-
----
-
-## Сборка и деплой
-
-- Сборка фронта: `npm run build` (результат в `dist/`).
-- Превью собранного фронта: `npm run preview`.
-- Полный стек через Docker: `docker compose up --build` (frontend на 8080, API на 5174).
-
----
-
-## Что работает
-
-- Пошаговый сценарий: ввод → результаты → детальная страница города.
-- Рекомендации по эвристике (время + дисбаланс) + опциональное AI‑ранжирование.
-- Обзор маршрутов Rome2Rio (API или скрапинг через ScrapingBee).
-- Карта с маркерами, маршрутами и пересадками.
-- Достопримечательности (POI), описание города (Wikipedia), погода.
-- Ссылки на билеты с UTM и affiliate‑параметрами.
-
-## Ограничения
-
-- Скрапинг Rome2Rio зависит от разметки сайта и может иногда давать неполные данные.
-- AI‑ранжирование требует настройки (Ollama, OpenRouter, Gemini или другой совместимый провайдер).
-
-Удачной работы с проектом.
+- Rome2Rio-Scraping hängt von der aktuellen Seitenstruktur ab.
+- KI-Ranking braucht einen konfigurierten Gemini-Key.

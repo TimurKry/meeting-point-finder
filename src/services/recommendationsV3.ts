@@ -47,7 +47,7 @@ function haversineDistanceKm(a: [number, number], b: [number, number]) {
 }
 
 function loadCityProfiles(): City[] {
-  const raw = (citiesData as { cities: City[] }).cities || []
+  const raw = (citiesData as unknown as { cities: City[] }).cities || []
   return raw.map((item) => ({
     ...item,
     tags: item.tags && item.tags.length > 0 ? item.tags : ['city'],
@@ -140,17 +140,36 @@ async function buildTravelSummary(
   }
 }
 
+/** Führt mehrere async-Tasks mit begrenzter Parallelität aus (weniger Timeouts, schnellere Gesamtzeit). */
+async function runWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = []
+  let index = 0
+  async function worker(): Promise<void> {
+    while (index < items.length) {
+      const i = index++
+      if (i >= items.length) return
+      const value = await fn(items[i])
+      results[i] = value
+    }
+  }
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker())
+  await Promise.all(workers)
+  return results
+}
+
 /** Eine Treffpunkt-Stadt mit Reisezeiten aller Teilnehmer, Durchschnitt und Ungleichheit (imbalance). */
 export async function buildMeetingRecommendation(
   city: City,
   participants: Participant[],
 ): Promise<PoiRecommendation> {
-  const travelByParticipant: TravelSummary[] = []
-  for (const participant of participants) {
-    if (!participant.city) continue
-    const summary = await buildTravelSummary(participant, city)
-    travelByParticipant.push(summary)
-  }
+  const withCity = participants.filter((p): p is Participant & { city: City } => Boolean(p.city))
+  const travelByParticipant = await Promise.all(
+    withCity.map((participant) => buildTravelSummary(participant, city)),
+  )
 
   const times = travelByParticipant.map((item) => item.timeHours)
   const avgTime =
@@ -209,11 +228,13 @@ export async function getMeetingRecommendations(participants: Participant[]): Pr
 
   const commonCities = Array.from(commonMap.values())
 
-  const recommendations: PoiRecommendation[] = []
-  for (const city of commonCities) {
-    const item = await buildMeetingRecommendation(city, activeParticipants)
-    recommendations.push(item)
-  }
+  // Rome2Rio parallel pro Stadt (Concurrency 4), pro Stadt Teilnehmer parallel → deutlich schneller, weniger Fallback
+  const ROME2RIO_CONCURRENCY = 4
+  const recommendations = await runWithConcurrency(
+    commonCities,
+    ROME2RIO_CONCURRENCY,
+    (city) => buildMeetingRecommendation(city, activeParticipants),
+  )
 
   recommendations.sort((a, b) => {
     const avgA = a.avgTimeHours ?? 0

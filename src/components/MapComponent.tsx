@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import mapboxgl from 'mapbox-gl'
-import { bbox, buffer, circle as turfCircle, convex, featureCollection, intersect, point } from '@turf/turf'
+import { bbox, buffer, convex, featureCollection, point } from '@turf/turf'
 import { Participant, PoiRecommendation, TravelPreference, WeatherInfo, TravelMode } from '../types'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import './MapComponent.css'
@@ -20,12 +20,6 @@ const OVERLAP_FILL_ID = 'reachability-overlap-fill'
 const BLOB_SOURCE_ID = 'common-blob-source'
 const BLOB_FILL_ID = 'common-blob-fill'
 const BLOB_OUTLINE_ID = 'common-blob-outline'
-const CAR_FULL_RANGE_KM = 650
-const TRAIN_SPEED_KMH = 140
-const TRAIN_MAX_HOURS = 12
-const FLIGHT_SPEED_KMH = 720
-const FLIGHT_MAX_RANGE_KM = 2200
-
 interface MapComponentProps {
   participants: Participant[]
   recommendations: PoiRecommendation[]
@@ -55,11 +49,11 @@ function createPulseMarker(color: string) {
 
 function getRouteGeoJSON(lines: { coordinates: [number, number][]; color: string }[]) {
   return {
-    type: 'FeatureCollection',
+    type: 'FeatureCollection' as const,
     features: lines.map((item) => ({
-      type: 'Feature',
+      type: 'Feature' as const,
       geometry: {
-        type: 'LineString',
+        type: 'LineString' as const,
         coordinates: item.coordinates,
       },
       properties: {
@@ -139,99 +133,12 @@ function getSpeedByMode(mode: TravelMode) {
   return 90
 }
 
-function getCarRangeKm(maxTravelHours: number) {
-  const ratio = maxTravelHours >= 6 ? 0.75 : 0.5
-  return clamp(CAR_FULL_RANGE_KM * ratio, 220, 520)
-}
-
-function buildReachabilityFeatures(participants: Participant[]) {
-  const carFeatures: any[] = []
-  const trainFeatures: any[] = []
-  const flightFeatures: any[] = []
-
-  participants.forEach((participant, index) => {
-    const maxHours = participant.maxTravelHours || 6
-    const color = PARTICIPANT_COLORS[index % PARTICIPANT_COLORS.length]
-    const carRadiusKm = getCarRangeKm(maxHours)
-    const trainHours = Math.min(maxHours, TRAIN_MAX_HOURS)
-    const trainRadiusKm = Math.max(carRadiusKm, trainHours * TRAIN_SPEED_KMH)
-    const rawFlightRadius = Math.max(trainRadiusKm, Math.min(maxHours, 6) * FLIGHT_SPEED_KMH)
-    const flightRadiusKm = clamp(rawFlightRadius, 900, FLIGHT_MAX_RANGE_KM)
-
-    const buildFeature = (
-      radiusKm: number,
-      ring: string,
-      fillOpacity: number,
-      lineOpacity: number,
-      lineWidth: number,
-    ) =>
-      turfCircle(participant.city!.coordinates, radiusKm, {
-        steps: 64,
-        units: 'kilometers',
-        properties: {
-          color,
-          ring,
-          radiusKm,
-          fillOpacity,
-          lineOpacity,
-          lineWidth,
-        },
-      })
-
-    carFeatures.push(buildFeature(carRadiusKm, 'car', 0.14, 0.9, 1.8))
-
-    if (trainRadiusKm > carRadiusKm + 50) {
-      trainFeatures.push(buildFeature(trainRadiusKm, 'train', 0.08, 0.75, 1.3))
-    }
-
-    if (flightRadiusKm > trainRadiusKm + 200) {
-      flightFeatures.push(buildFeature(flightRadiusKm, 'flight', 0.05, 0.55, 1.1))
-    }
-  })
-
-  return { carFeatures, trainFeatures, flightFeatures }
-}
-
-function buildOverlapFeature(features: any[]) {
-  if (features.length < 2) return null
-  try {
-    if (typeof intersect !== 'function') return null
-    let overlap = features[0]
-    for (let i = 1; i < features.length; i += 1) {
-      const next = intersect(overlap as any, features[i] as any)
-      if (!next) return null
-      overlap = next
-    }
-    return overlap
-  } catch (error) {
-    console.error('Reachability overlap error:', error)
-    return null
-  }
-}
-
 function buildBlobFeature(recommendations: PoiRecommendation[]) {
   if (recommendations.length < 3) return null
   const points = featureCollection(recommendations.map((item) => point(item.coordinates)))
   const hull = convex(points)
   if (!hull) return null
   return buffer(hull, 120, { units: 'kilometers' })
-}
-
-function buildWeatherPopup(weather: WeatherInfo | null, weatherLoading: boolean) {
-  if (weatherLoading) {
-    return '<div class="map-popup-title">Weather</div><div>Loading...</div>'
-  }
-
-  if (!weather) {
-    return '<div class="map-popup-title">Weather</div><div>No data</div>'
-  }
-
-  return `
-    <div class="map-popup-title">Weather</div>
-    <div class="map-popup-text">${weather.description}</div>
-    <div class="map-popup-muted">${weather.temperature}°C (feels like ${weather.feelsLike}°C)</div>
-    <div class="map-popup-muted">Wind ${weather.windSpeed} m/s</div>
-  `
 }
 
 export default function MapComponent({
@@ -524,7 +431,7 @@ export default function MapComponent({
               `Participant ${index + 1}: ${city.name}`,
             ),
           )
-          .addTo(map.current)
+          .addTo(map.current!)
         markers.current.push(marker)
       })
 
@@ -536,7 +443,7 @@ export default function MapComponent({
           element: createPulseMarker('#22d3ee'),
         })
           .setLngLat(weatherTarget)
-          .addTo(map.current)
+          .addTo(map.current!)
       }
 
       const routeSource = map.current.getSource(ROUTE_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined
@@ -556,14 +463,14 @@ export default function MapComponent({
 
       const reachSource = map.current.getSource(REACH_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined
       const overlapSource = map.current.getSource(OVERLAP_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined
-      reachSource?.setData(featureCollection([]))
-      overlapSource?.setData(featureCollection([]))
+      reachSource?.setData(featureCollection([]) as GeoJSON.FeatureCollection)
+      overlapSource?.setData(featureCollection([]) as GeoJSON.FeatureCollection)
       setReachMode(null)
 
       const blobSource = map.current.getSource(BLOB_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined
       if (blobSource) {
         const blob = buildBlobFeature(recommendations)
-        blobSource.setData(blob || featureCollection([]))
+        blobSource.setData((blob || featureCollection([])) as GeoJSON.FeatureCollection)
         if (blob) {
           const [minX, minY, maxX, maxY] = bbox(blob)
           map.current.fitBounds(

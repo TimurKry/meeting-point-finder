@@ -12,14 +12,27 @@ const app = express()
 app.use(cors())
 app.use(express.json())
 
-const AMADEUS_API_HOST = process.env.AMADEUS_API_HOST || 'https://test.api.amadeus.com'
-const AMADEUS_API_KEY = process.env.AMADEUS_API_KEY || ''
-const AMADEUS_API_SECRET = process.env.AMADEUS_API_SECRET || ''
 const ROME2RIO_API_KEY = process.env.ROME2RIO_API_KEY || ''
 const ROME2RIO_API_BASE =
   process.env.ROME2RIO_API_BASE || 'https://free.rome2rio.com/api/1.4/json/Search'
 const ROME2RIO_SCRAPE_ENGINE = process.env.ROME2RIO_SCRAPE_ENGINE || 'scrapingbee'
-const ROME2RIO_SCRAPE_TIMEOUT_MS = Number(process.env.ROME2RIO_SCRAPE_TIMEOUT_MS || '20000')
+const ROME2RIO_SCRAPE_TIMEOUT_MS = Number(process.env.ROME2RIO_SCRAPE_TIMEOUT_MS || '28000')
+const ROME2RIO_CACHE_TTL_MS = Number(process.env.ROME2RIO_CACHE_TTL_MS || '600000') // 10 min
+
+const rome2RioCache = new Map()
+function rome2RioCacheKey(origin, destination) {
+  return `${String(origin).trim().toLowerCase()}|${String(destination).trim().toLowerCase()}`
+}
+function getRome2RioCached(origin, destination) {
+  const key = rome2RioCacheKey(origin, destination)
+  const entry = rome2RioCache.get(key)
+  if (!entry || Date.now() > entry.expiresAt) return null
+  return entry.payload
+}
+function setRome2RioCached(origin, destination, payload) {
+  const key = rome2RioCacheKey(origin, destination)
+  rome2RioCache.set(key, { payload, expiresAt: Date.now() + ROME2RIO_CACHE_TTL_MS })
+}
 const SCRAPINGBEE_API_KEY = process.env.SCRAPINGBEE_API_KEY || ''
 const SCRAPINGBEE_BASE_URL = process.env.SCRAPINGBEE_BASE_URL || 'https://app.scrapingbee.com/api/v1/'
 const SCRAPINGBEE_RENDER_JS = process.env.SCRAPINGBEE_RENDER_JS || 'true'
@@ -38,11 +51,6 @@ const GEMINI_BASE_URL =
   process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta'
 const SERVER_BUILD_TAG = '2026-01-23-ai-gemini-v1'
 
-let tokenCache = {
-  accessToken: null,
-  expiresAt: 0,
-}
-
 const fetchWithTimeout = async (url, options = {}, timeoutMs = 15000) => {
   const controller = new AbortController()
   let timeoutId
@@ -60,40 +68,6 @@ const fetchWithTimeout = async (url, options = {}, timeoutMs = 15000) => {
   }
 }
 
-async function fetchAmadeusToken() {
-  if (!AMADEUS_API_KEY || !AMADEUS_API_SECRET) {
-    throw new Error('Amadeus credentials missing')
-  }
-
-  const now = Date.now()
-  if (tokenCache.accessToken && now < tokenCache.expiresAt) {
-    return tokenCache.accessToken
-  }
-
-  const response = await fetch(`${AMADEUS_API_HOST}/v1/security/oauth2/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'client_credentials',
-      client_id: AMADEUS_API_KEY,
-      client_secret: AMADEUS_API_SECRET,
-    }),
-  })
-
-  if (!response.ok) {
-    const text = await response.text()
-    throw new Error(`Amadeus token error: ${response.status} ${text}`)
-  }
-
-  const data = await response.json()
-  tokenCache = {
-    accessToken: data.access_token,
-    expiresAt: Date.now() + (data.expires_in - 30) * 1000,
-  }
-
-  return tokenCache.accessToken
-}
-
 app.get('/health', (req, res) => {
   res.json({ ok: true })
 })
@@ -106,40 +80,6 @@ app.get('/api/ai/status', (req, res) => {
     geminiBaseUrl: GEMINI_BASE_URL,
     build: SERVER_BUILD_TAG,
   })
-})
-
-app.get('/api/amadeus/flight-destinations', async (req, res) => {
-  try {
-    const origin = String(req.query.origin || '').toUpperCase()
-    const maxPrice = req.query.maxPrice ? String(req.query.maxPrice) : undefined
-    const nonStop = req.query.nonStop ? String(req.query.nonStop) : undefined
-    const currency = String(req.query.currency || 'EUR')
-
-    if (!origin) {
-      return res.status(400).json({ error: 'origin is required' })
-    }
-
-    const token = await fetchAmadeusToken()
-    const url = new URL(`${AMADEUS_API_HOST}/v1/shopping/flight-destinations`)
-    url.searchParams.set('origin', origin)
-    url.searchParams.set('currency', currency)
-    if (maxPrice) url.searchParams.set('maxPrice', maxPrice)
-    if (nonStop) url.searchParams.set('nonStop', nonStop)
-
-    const response = await fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-
-    if (!response.ok) {
-      const text = await response.text()
-      return res.status(response.status).json({ error: text })
-    }
-
-    const data = await response.json()
-    return res.json(data)
-  } catch (error) {
-    return res.status(500).json({ error: error.message || 'Amadeus error' })
-  }
 })
 
 const decodeHtmlEntities = (value) =>
@@ -482,6 +422,18 @@ app.get('/api/rome2rio/search', async (req, res) => {
       return res.status(400).json({ error: 'origin and destination are required' })
     }
 
+    const cached = getRome2RioCached(origin, destination)
+    if (cached) {
+      return res.json(cached)
+    }
+
+    let resultPayload = null
+    const sendAndCache = (payload) => {
+      resultPayload = payload
+      setRome2RioCached(origin, destination, payload)
+      return res.json(payload)
+    }
+
     if (ROME2RIO_API_KEY) {
       const url = new URL(ROME2RIO_API_BASE)
       url.searchParams.set('key', ROME2RIO_API_KEY)
@@ -498,12 +450,13 @@ app.get('/api/rome2rio/search', async (req, res) => {
       }
 
       const data = await response.json()
-      return res.json({
+      const payload = {
         source: 'api',
         url: `https://www.rome2rio.com/map/${encodeURIComponent(origin)}/${encodeURIComponent(destination)}`,
         routes: data.routes || [],
         data,
-      })
+      }
+      return sendAndCache(payload)
     }
 
     try {
@@ -516,7 +469,7 @@ app.get('/api/rome2rio/search', async (req, res) => {
       const response = await fetchWithTimeout(url.toString(), {}, ROME2RIO_SCRAPE_TIMEOUT_MS)
       if (response.ok) {
         const data = await response.json()
-        return res.json({
+        return sendAndCache({
           source: 'api',
           url: `https://www.rome2rio.com/map/${encodeURIComponent(origin)}/${encodeURIComponent(destination)}`,
           routes: data.routes || [],
@@ -568,7 +521,7 @@ app.get('/api/rome2rio/search', async (req, res) => {
           renderedRoutes = extractRoutesFromHtml(renderedHtml, serpSection)
         }
 
-        return res.json({
+        const scrapingPayload = {
           source: 'scrapingbee',
           url: pageUrl,
           routes: markFastestRoute(renderedRoutes),
@@ -587,7 +540,9 @@ app.get('/api/rome2rio/search', async (req, res) => {
             : {}),
           htmlLength: renderedHtml.length,
           warning: isCloudflareChallenge ? 'cloudflare_challenge' : undefined,
-        })
+        }
+        setRome2RioCached(origin, destination, scrapingPayload)
+        return res.json(scrapingPayload)
       } catch (error) {
         console.warn('ScrapingBee scrape failed:', error)
         return res.status(502).json({
@@ -632,14 +587,16 @@ app.get('/api/rome2rio/search', async (req, res) => {
       html.includes('Just a moment...') || html.includes('cf-chl') || html.includes('challenge-error')
     const embedded = extractEmbeddedJson(html)
     const routes = collectRoutesFromEmbedded(embedded)
-    return res.json({
+    const htmlPayload = {
       source: 'html',
       url: pageUrl,
       routes: markFastestRoute(routes),
       ...(includeDebug ? { embedded, embeddedSummary: buildEmbeddedSummary(embedded) } : {}),
       htmlLength: html.length,
       warning: isCloudflareChallenge ? 'cloudflare_challenge' : undefined,
-    })
+    }
+    setRome2RioCached(origin, destination, htmlPayload)
+    return res.json(htmlPayload)
   } catch (error) {
     return res.status(500).json({ error: error.message || 'Rome2Rio error' })
   }
