@@ -1,0 +1,17 @@
+services:
+  api:
+    build:
+      context: ./server
+    env_file:
+      - .env
+    ports:
+      - "5174:5174"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    depends_on:
+      - api
+    ports:
+      - "8080:80"

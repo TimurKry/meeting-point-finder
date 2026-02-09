@@ -1,0 +1,169 @@
+{
+  "cities": [
+    {
+      "name": "Berlin",
+      "coordinates": [13.4050, 52.5200],
+      "country": "Germany",
+      "countryCode": "DE",
+      "tags": ["city", "culture", "nightlife", "food"],
+      "hubScore": 0.85,
+      "popularityScore": 0.9,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["berlin", "Ð±ÐµÑ€Ð»Ð¸Ð½"]
+    },
+    {
+      "name": "Warsaw",
+      "coordinates": [21.0122, 52.2297],
+      "country": "Poland",
+      "countryCode": "PL",
+      "tags": ["city", "culture", "food"],
+      "hubScore": 0.6,
+      "popularityScore": 0.7,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["warsaw", "Ð²Ð°Ñ€ÑˆÐ°Ð²Ð°", "Ð²Ð°Ñ€ÑˆÐ°Ñƒ"]
+    },
+    {
+      "name": "Milan",
+      "coordinates": [9.1859, 45.4642],
+      "country": "Italy",
+      "countryCode": "IT",
+      "tags": ["city", "shopping", "food", "culture"],
+      "hubScore": 0.7,
+      "popularityScore": 0.85,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["milan", "Ð¼Ð¸Ð»Ð°Ð½"]
+    },
+    {
+      "name": "Munich",
+      "coordinates": [11.5819, 48.1351],
+      "country": "Germany",
+      "countryCode": "DE",
+      "tags": ["city", "culture", "food"],
+      "hubScore": 0.75,
+      "popularityScore": 0.8,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["munich", "Ð¼ÑŽÐ½Ñ…ÐµÐ½"]
+    },
+    {
+      "name": "Paris",
+      "coordinates": [2.3522, 48.8566],
+      "country": "France",
+      "countryCode": "FR",
+      "tags": ["city", "culture", "food", "shopping"],
+      "hubScore": 0.95,
+      "popularityScore": 1.0,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["paris", "Ð¿Ð°Ñ€Ð¸Ð¶"]
+    },
+    {
+      "name": "London",
+      "coordinates": [-0.1276, 51.5074],
+      "country": "United Kingdom",
+      "countryCode": "GB",
+      "tags": ["city", "culture", "food", "nightlife"],
+      "hubScore": 0.95,
+      "popularityScore": 1.0,
+      "visaRegion": "GLOBAL",
+      "aliases": ["london", "Ð»Ð¾Ð½Ð´Ð¾Ð½"]
+    },
+    {
+      "name": "Rome",
+      "coordinates": [12.4964, 41.9028],
+      "country": "Italy",
+      "countryCode": "IT",
+      "tags": ["city", "culture", "food"],
+      "hubScore": 0.8,
+      "popularityScore": 0.9,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["rome", "Ñ€Ð¸Ð¼"]
+    },
+    {
+      "name": "Madrid",
+      "coordinates": [-3.7038, 40.4168],
+      "country": "Spain",
+      "countryCode": "ES",
+      "tags": ["city", "culture", "food", "nightlife"],
+      "hubScore": 0.8,
+      "popularityScore": 0.88,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["madrid", "Ð¼Ð°Ð´Ñ€Ð¸Ð´"]
+    },
+    {
+      "name": "Amsterdam",
+      "coordinates": [4.9041, 52.3676],
+      "country": "Netherlands",
+      "countryCode": "NL",
+      "tags": ["city", "culture", "nightlife"],
+      "hubScore": 0.78,
+      "popularityScore": 0.86,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["amsterdam", "Ð°Ð¼ÑÑ‚ÐµÑ€Ð´Ð°Ð¼"]
+    },
+    {
+      "name": "Vienna",
+      "coordinates": [16.3738, 48.2082],
+      "country": "Austria",
+      "countryCode": "AT",
+      "tags": ["city", "culture", "food"],
+      "hubScore": 0.7,
+      "popularityScore": 0.78,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["vienna", "Ð²ÐµÐ½a"]
+    },
+    {
+      "name": "Prague",
+      "coordinates": [14.4378, 50.0755],
+      "country": "Czech Republic",
+      "countryCode": "CZ",
+      "tags": ["city", "culture", "food"],
+      "hubScore": 0.65,
+      "popularityScore": 0.8,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["prague", "Ð¿Ñ€Ð°Ð³Ð°"]
+    },
+    {
+      "name": "Budapest",
+      "coordinates": [19.0402, 47.4979],
+      "country": "Hungary",
+      "countryCode": "HU",
+      "tags": ["city", "culture", "nightlife"],
+      "hubScore": 0.62,
+      "popularityScore": 0.76,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["budapest", "Ð±ÑƒÐ´Ð°Ð¿ÐµÑˆÑ‚"]
+    },
+    {
+      "name": "Barcelona",
+      "coordinates": [2.1734, 41.3851],
+      "country": "Spain",
+      "countryCode": "ES",
+      "tags": ["city", "sea", "food", "nightlife"],
+      "hubScore": 0.75,
+      "popularityScore": 0.9,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["barcelona", "Ð±Ð°Ñ€ÑÐµÐ»Ð¾Ð½Ð°"]
+    },
+    {
+      "name": "Lisbon",
+      "coordinates": [-9.1393, 38.7223],
+      "country": "Portugal",
+      "countryCode": "PT",
+      "tags": ["city", "sea", "food"],
+      "hubScore": 0.6,
+      "popularityScore": 0.78,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["lisbon", "Ð»Ð¸ÑÑÐ°Ð±Ð¾Ð½"]
+    },
+    {
+      "name": "Stockholm",
+      "coordinates": [18.0686, 59.3293],
+      "country": "Sweden",
+      "countryCode": "SE",
+      "tags": ["city", "nature", "culture"],
+      "hubScore": 0.6,
+      "popularityScore": 0.75,
+      "visaRegion": "SCHENGEN",
+      "aliases": ["stockholm", "ÑÑ‚Ð¾ÐºÐ³Ð¾Ð»ÑŒÐ¼"]
+    }
+  ]
+}
